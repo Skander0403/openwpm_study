@@ -1,0 +1,38 @@
+# --- OpenWPM / local clone (each dev installs separately) ---
+.openwpm-src/
+
+# --- Crawl outputs: everything under data/ except README + .gitkeep ---
+data/**
+!data/.gitkeep
+!data/README.md
+
+# Never commit sqlite dumps anywhere in the repo (safety net)
+*.sqlite
+*.sqlite-journal
+*.sqlite3
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+.venv/
+venv/
+.env
+.env.*
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# --- LaTeX build noise ---
+*.aux
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+*.toc
+*.out
+*.bbl
+*.blg

@@ -1,0 +1,12 @@
+# Copy these lines ONE AT ONE TIME into Ubuntu (WSL).
+# Do NOT add spaces inside paths. Do NOT copy "fancy" quotes from Word/PDF.
+
+cd /mnt/c/Users/skander/OneDrive/Desktop/workspace/openwpm_study
+
+ls data/
+
+sqlite3 data/crawl-data.sqlite "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"
+
+sqlite3 data/crawl-data.sqlite "SELECT * FROM site_visits;"
+
+sqlite3 data/crawl-data.sqlite "SELECT 'http_requests', count(*) FROM http_requests UNION ALL SELECT 'javascript', count(*) FROM javascript UNION ALL SELECT 'site_visits', count(*) FROM site_visits;"

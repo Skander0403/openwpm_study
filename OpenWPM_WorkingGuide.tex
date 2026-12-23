@@ -1,0 +1,347 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{geometry}
+\geometry{margin=2.2cm}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, urlcolor=blue, linkcolor=black, citecolor=black}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{titlesec}
+
+\definecolor{codebg}{RGB}{245,245,245}
+\definecolor{codecmt}{RGB}{120,120,120}
+\definecolor{codeframe}{RGB}{210,210,210}
+
+\lstdefinestyle{shell}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  framerule=0.4pt,
+  framesep=4pt,
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  showstringspaces=false,
+  breaklines=true,
+  commentstyle=\color{codecmt}\itshape,
+  morecomment=[l]{\#},
+  aboveskip=4pt,
+  belowskip=4pt,
+}
+\lstset{style=shell}
+\lstdefinestyle{py}{
+  style=shell,
+  language=Python,
+  keywordstyle=\bfseries,
+}
+
+\titleformat{\section}{\Large\bfseries}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.6em}{}
+
+\title{OpenWPM Study --- Working Guide\\
+\large What to edit, where to look, what to write down}
+\author{Skander Rezgui}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\noindent
+This guide is the companion to the runbook. The runbook tells you how to
+\emph{install} OpenWPM; this guide tells you how to \emph{work with it} for
+the OpenWPM-vs-WebREC interface comparison. Only the parts you actually
+touch are documented here.
+
+% =========================================================================
+\section{What you will touch (project map)}
+\label{sec:map}
+
+Five files, in order of how often you edit them:
+
+\begin{center}
+\small
+\begin{tabular}{@{}lp{0.62\linewidth}@{}}
+\toprule
+\textbf{File} & \textbf{What it is for} \\
+\midrule
+\texttt{crawl/demo\_crawl.py} & Configure and run the crawl: site list, instruments, agent wiring. \emph{Edit this most.} \\
+\texttt{crawl/agent\_command.py} & Defines the LLM-agent step (\texttt{ObserveAndDecideCommand}). Edit the \texttt{\_decide} method when you wire in a real agent. \\
+\texttt{notes/interface\_findings.md} & The comparison matrix you fill in as you observe. \emph{Your deliverable's source of truth.} \\
+\texttt{run.sh} & Bash entry point. You usually don't edit this. \\
+\texttt{data/} & Output directory created by every run. Read-only from your perspective; delete to start fresh. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% =========================================================================
+\section{What to edit and when}
+\label{sec:edit}
+
+Three knobs cover 95\% of what this project asks you to do.
+
+\subsection{Knob 1 --- the site list}
+
+Open \texttt{crawl/demo\_crawl.py}. At the top:
+\begin{lstlisting}[style=py]
+SITES = [
+    "https://example.com",
+    "https://www.spiegel.de",
+    "https://www.zeit.de",
+    "https://www.theguardian.com",
+    "https://www.lemonde.fr",
+    "https://edition.cnn.com",
+]
+\end{lstlisting}
+
+\noindent
+Add or remove URLs to change the study population. Keep this list small
+(5--10 sites) while iterating; scale only once you trust your queries.
+
+\subsection{Knob 2 --- which instruments fire}
+
+Inside \texttt{build\_params()} (same file):
+\begin{lstlisting}[style=py]
+bp.http_instrument        = True   # network: requests/responses/redirects
+bp.navigation_instrument  = True   # top-frame and sub-frame navigations
+bp.cookie_instrument      = True   # cookie set/get with attribution
+bp.js_instrument          = True   # JS-API calls (fingerprinting-related)
+bp.js_instrument_settings = ["collection_fingerprinting"]
+bp.save_content           = "main_frame,script"
+\end{lstlisting}
+
+\noindent
+Each line directly controls a SQLite table that does or does not get
+populated. You can also turn on \texttt{bp.dns\_instrument = True} for
+DNS lookups.
+
+\subsection{Knob 3 --- what the agent does}
+
+In \texttt{crawl/agent\_command.py}, the only method that should change
+when you plug in a real LLM is \texttt{\_decide}:
+
+\begin{lstlisting}[style=py]
+@staticmethod
+def _decide(observation: dict) -> dict:
+    # observation has: ts, browser_id, url, title, viewport, dom_excerpt
+    # Replace this with: a real LLM call returning an action descriptor.
+    return {"action": "noop"}
+\end{lstlisting}
+
+\noindent
+The contract: take an \texttt{observation} dict, return an action dict.
+Currently supported actions inside \texttt{execute(...)} are
+\texttt{"noop"} and \texttt{"scroll"}; extend the \texttt{if/elif} chain
+in \texttt{execute(...)} to support \texttt{"click"},
+\texttt{"send\_keys"}, etc.
+
+\paragraph{Wiring:} the agent is already wired into the crawl in
+\texttt{demo\_crawl.py}. The relevant block is:
+\begin{lstlisting}[style=py]
+cs.get(sleep=5, timeout=90)
+cs.append_command(
+    ObserveAndDecideCommand(sink_dir=str(DATA_DIR)),
+    timeout=30,
+)
+cs.save_screenshot(suffix=f"site_{idx}")
+cs.dump_page_source(suffix=f"site_{idx}")
+\end{lstlisting}
+
+% =========================================================================
+\section{Where to look in the data}
+\label{sec:look}
+
+Every \texttt{crawl} writes here:
+
+\begin{center}
+\small
+\begin{tabular}{@{}lp{0.66\linewidth}@{}}
+\toprule
+\textbf{Path} & \textbf{What's in it} \\
+\midrule
+\texttt{data/crawl-data.sqlite} & The structured database. One table per instrument; \texttt{visit\_id} joins them. \\
+\texttt{data/screenshots/} & PNG of every site at the end of the visit. Open with any image viewer. \\
+\texttt{data/sources/} & Saved page source per visit (HTML). \\
+\texttt{data/agent\_log.jsonl} & One JSON line per agent step: \texttt{(ts, browser\_id, url, title, viewport, dom\_excerpt, decision)}. \\
+\texttt{data/openwpm.log} & TaskManager + BrowserManager log. The first place to look when something fails. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Tables you actually need}
+
+\begin{center}
+\small
+\begin{tabular}{@{}lp{0.62\linewidth}@{}}
+\toprule
+\textbf{Table} & \textbf{Why you'll query it} \\
+\midrule
+\texttt{site\_visits} & Authoritative list of visits; the \texttt{visit\_id} join key for all the others. \\
+\texttt{crawl\_history} & Per-command status (success / timeout / error). Useful when a site fails. \\
+\texttt{http\_requests} & Every network request: URL, method, headers, time, top-frame URL. \\
+\texttt{http\_responses} & Each response: status, content-type, size. \\
+\texttt{http\_redirects} & Redirect chains. \\
+\texttt{javascript} & Every instrumented JS-API call: symbol, arguments, calling script. \\
+\texttt{navigations} & Top-frame and iframe navigations. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Always start with the schema}, since column names drift between
+OpenWPM versions:
+\begin{lstlisting}
+sqlite3 data/crawl-data.sqlite "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"
+sqlite3 data/crawl-data.sqlite ".schema site_visits"
+sqlite3 data/crawl-data.sqlite ".schema crawl_history"
+sqlite3 data/crawl-data.sqlite ".schema javascript"
+\end{lstlisting}
+
+% =========================================================================
+\section{The five queries you will quote in the report}
+\label{sec:queries}
+
+Run them in order. Keep the output --- it's what populates
+Section~A.5 of \texttt{interface\_findings.md}.
+
+\subsection*{Q1 --- volume per instrument (sanity)}
+\begin{lstlisting}
+sqlite3 data/crawl-data.sqlite "
+  SELECT 'http_requests', count(*)  FROM http_requests
+  UNION ALL SELECT 'http_responses', count(*) FROM http_responses
+  UNION ALL SELECT 'http_redirects', count(*) FROM http_redirects
+  UNION ALL SELECT 'javascript',     count(*) FROM javascript
+  UNION ALL SELECT 'navigations',    count(*) FROM navigations
+  UNION ALL SELECT 'site_visits',    count(*) FROM site_visits
+  UNION ALL SELECT 'crawl_history',  count(*) FROM crawl_history;
+"
+\end{lstlisting}
+
+\subsection*{Q2 --- which sites were actually visited}
+\begin{lstlisting}
+sqlite3 data/crawl-data.sqlite "SELECT * FROM site_visits;"
+\end{lstlisting}
+
+\subsection*{Q3 --- top hosts contacted (third-party landscape)}
+\begin{lstlisting}
+sqlite3 data/crawl-data.sqlite "
+  SELECT
+    SUBSTR(url, INSTR(url,'//')+2,
+           INSTR(SUBSTR(url, INSTR(url,'//')+2)||'/', '/')-1) AS host,
+    count(*) AS n
+  FROM http_requests
+  GROUP BY host
+  ORDER BY n DESC
+  LIMIT 25;
+"
+\end{lstlisting}
+
+\subsection*{Q4 --- consent / CMP traffic (the actual study question)}
+\begin{lstlisting}
+sqlite3 data/crawl-data.sqlite "
+  SELECT
+    SUBSTR(url, INSTR(url,'//')+2,
+           INSTR(SUBSTR(url, INSTR(url,'//')+2)||'/', '/')-1) AS host,
+    count(*) AS n
+  FROM http_requests
+  WHERE url LIKE '%consent%' OR url LIKE '%sourcepoint%' OR url LIKE '%cmp%'
+  GROUP BY host
+  ORDER BY n DESC;
+"
+\end{lstlisting}
+
+\subsection*{Q5 --- top JS APIs called (fingerprinting evidence)}
+\begin{lstlisting}
+sqlite3 data/crawl-data.sqlite "
+  SELECT symbol, count(*) AS n
+  FROM javascript
+  GROUP BY symbol
+  ORDER BY n DESC
+  LIMIT 25;
+"
+\end{lstlisting}
+
+% =========================================================================
+\section{From data to comparison matrix}
+\label{sec:matrix}
+
+Each query above maps to a row in
+\texttt{notes/interface\_findings.md}. Filling that file is the actual
+deliverable; everything else is plumbing.
+
+\begin{center}
+\small
+\begin{tabular}{@{}llp{0.45\linewidth}@{}}
+\toprule
+\textbf{Section in findings} & \textbf{Source query / file} & \textbf{What to write} \\
+\midrule
+A.1 Browser engine             & \texttt{data/openwpm.log}, first INFO lines & The Firefox version OpenWPM ships and that it is patched. \\
+A.2 Driver protocol            & \texttt{crawl/agent\_command.py} signature & Selenium WebDriver. The \texttt{webdriver} object given to \texttt{execute(\ldots)}. \\
+A.3 Configuration surface      & \texttt{build\_params()} in demo\_crawl   & The 6 boolean instrument flags + \texttt{display\_mode} + \texttt{save\_content} + \texttt{js\_instrument\_settings}. \\
+A.4 Unit of work               & \texttt{crawl\_history} schema             & \texttt{CommandSequence}; one row per appended command; status field. \\
+A.5 Output / data model        & Q1, Q2, list of tables                     & Per-instrument tables, FK on \texttt{visit\_id}, structured (SQLite) + unstructured (LevelDB / files). \\
+A.6 Extensibility              & \texttt{ObserveAndDecideCommand} class    & Subclass \texttt{BaseCommand}, override \texttt{execute(\ldots)}, append via \texttt{cs.append\_command(\ldots, timeout=\ldots)}. \\
+A.7 Reproducibility surface    & \texttt{openwpm.log} + \texttt{crawl\_history} & Run config, browser build, command timings logged automatically; agent prompt/seed is your responsibility. \\
+B.3 Observation channel        & Compare \texttt{agent\_log.jsonl} vs \texttt{javascript} table & Agent sees DOM/title/URL at decision time; instrument logs are only available \emph{after} the run. \\
+B.5 Logging the agent's actions & \texttt{data/agent\_log.jsonl}            & JSONL appended by \texttt{ObserveAndDecideCommand}; correlate with \texttt{site\_visits.visit\_id} via timestamp. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% =========================================================================
+\section{Two rules of clean experiments}
+\label{sec:rules}
+
+\paragraph{Always wipe before a ``real'' run.}
+OpenWPM appends to the existing database. To compare two runs honestly:
+\begin{lstlisting}
+rm -rf data/
+crawl
+\end{lstlisting}
+
+\paragraph{One change per run.} If you both add three sites \emph{and}
+toggle \texttt{js\_instrument}, you cannot tell which change moved your
+numbers. Change one knob, re-run, look. This discipline is also the
+substance of Section~A.3 of your findings.
+
+% =========================================================================
+\section{First concrete observations from this run (consent-banner crawl)}
+\label{sec:obs}
+
+These numbers came out of a real run on the six consent-banner sites and
+are ready to quote in the report. Refresh them after a clean re-run.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Counter} & \textbf{Value} \\
+\midrule
+\texttt{http\_requests}   & 582 \\
+\texttt{http\_responses}  & 545 \\
+\texttt{http\_redirects}  &  26 \\
+\texttt{javascript}       & 3293 \\
+\texttt{navigations}      &  48 \\
+\texttt{site\_visits}     &  12 \emph{(includes 6 stale rows from a prior run)} \\
+\texttt{crawl\_history}   &  66 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{CMP endpoints visible without any agent action:}
+\texttt{sourcepoint.theguardian.com}, \texttt{consent-cdn.zeit.de},
+\texttt{sp-spiegel-de.spiegel.de} are present in
+\texttt{http\_requests}, captured passively. This is the headline finding
+for the agent-integration discussion: OpenWPM observes the consent layer
+without needing the agent at all; the agent's role is to \emph{interact}
+with it (accept / reject / paywall click).
+
+\paragraph{Fingerprinting-related JS calls:} the jump from
+\textbf{0} (example.com + HN) to \textbf{3293} (real news sites) confirms
+the JS instrument fires only on sites that actually exercise the
+instrumented APIs. This is one half of the OpenWPM-vs-WebREC asymmetry
+(WebREC instrument lives in Blink, observes natively).
+
+\end{document}

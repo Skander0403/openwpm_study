@@ -1,0 +1,7 @@
+# Keep shell/Python LF everywhere (WSL + CI friendly). Editors honor this.
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+.editorconfig text eol=lf
+.gitignore text eol=lf
